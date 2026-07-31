@@ -1,0 +1,87 @@
+name: CI – Lint & Test
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── 1. Checkout ────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── 2. Set up Python ───────────────────────────────────
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      # ── 3. Install dependencies ────────────────────────────
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # ── 4. Lint with flake8 ────────────────────────────────
+      - name: Lint (flake8)
+        run: |
+          pip install flake8
+          flake8 app.py --max-line-length=120 --count --select=E9,F63,F7,F82 --show-source --statistics
+          flake8 app.py --max-line-length=120 --count --exit-zero --statistics
+
+      # ── 5. Model smoke test ────────────────────────────────
+      - name: Model smoke test
+        run: |
+          python - <<'EOF'
+          import sys, pickle, os, numpy as np
+
+          model_path = os.path.join("Models", "stacking_ridge_optuna.pkl")
+          if not os.path.exists(model_path):
+              print("WARNING: model file not found – skipping")
+              sys.exit(0)
+
+          with open(model_path, "rb") as f:
+              model = pickle.load(f)
+
+          sample = np.zeros((1, 11))
+          pred = float(model.predict(sample)[0])
+          print(f"Model smoke test passed – raw output: {pred:.4f}")
+          EOF
+
+      # ── 6. Flask route test ────────────────────────────────
+      - name: Flask route test
+        run: |
+          python - <<'EOF'
+          import sys, os, json
+
+          if not os.path.exists(os.path.join("Models", "stacking_ridge_optuna.pkl")):
+              print("WARNING: model file not found – skipping Flask route test")
+              sys.exit(0)
+
+          from app import app
+          app.config["TESTING"] = True
+          client = app.test_client()
+
+          r = client.get("/")
+          assert r.status_code == 200, f"GET / failed: {r.status_code}"
+
+          payload = {
+              "IncomeLevel": 3.88, "PropertyAge": 28,
+              "TotalRooms": 5.44, "TotalBedrooms": 1.10,
+              "NeighborhoodPop": 1425, "AvgOccupancy": 3.11,
+              "RoomsPerHousehold": 1.98, "BedroomsRatio": 0.21,
+              "property_age_bins": "Medium",
+              "Latitude": 35.65, "Longitude": -119.59
+          }
+          r = client.post("/predict",
+                          data=json.dumps(payload),
+                          content_type="application/json")
+          assert r.status_code == 200, f"POST /predict failed: {r.status_code}"
+          data = json.loads(r.data)
+          assert data["success"], f"Prediction error: {data.get('error')}"
+          print(f"Flask route test passed – predicted: ${data['prediction']:,.2f}")
+          EOF
