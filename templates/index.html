@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CA House Price Predictor</title>
+  <meta name="description" content="Predict California housing prices using a stacking ML model." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:      #0a0c10;
+      --surface: #111318;
+      --border:  #1e2230;
+      --text:    #e8ecf0;
+      --muted:   #5a6070;
+      --accent:  #4f8ef7;
+      --success: #4ade80;
+      --danger:  #f87171;
+      --radius:  10px;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 48px 16px 80px;
+    }
+
+    /* ── Layout ── */
+    .wrap {
+      max-width: 680px;
+      margin: 0 auto;
+    }
+
+    /* ── Header ── */
+    header {
+      margin-bottom: 40px;
+    }
+    header h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      letter-spacing: -0.5px;
+    }
+    header p {
+      margin-top: 6px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .badge {
+      display: inline-block;
+      margin-bottom: 14px;
+      padding: 3px 10px;
+      font-size: 0.7rem;
+      font-weight: 500;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--accent);
+      border: 1px solid rgba(79,142,247,0.3);
+      border-radius: 100px;
+    }
+
+    /* ── Card ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      margin-bottom: 16px;
+    }
+    .card-title {
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 20px;
+    }
+
+    /* ── Form grid ── */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field.wide { grid-column: 1 / -1; }
+
+    label {
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    input[type="number"],
+    select {
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.88rem;
+      transition: border-color 0.18s;
+      outline: none;
+      -webkit-appearance: none;
+    }
+    input[type="number"]:focus,
+    select:focus {
+      border-color: var(--accent);
+    }
+    input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
+    select option { background: #1a1d26; }
+
+    /* ── Map ── */
+    #map {
+      height: 260px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .map-hint {
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+    .coords-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    /* ── Button ── */
+    .btn {
+      width: 100%;
+      padding: 13px;
+      background: var(--accent);
+      border: none;
+      border-radius: 8px;
+      color: #fff;
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.15s;
+      margin-top: 4px;
+    }
+    .btn:hover { opacity: 0.88; transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    /* ── Result ── */
+    .result {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 28px;
+    }
+    .result.show { display: block; animation: up 0.3s ease; }
+    .result.err { border-color: rgba(248,113,113,0.3); }
+
+    @keyframes up {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .result-label {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--success);
+      margin-bottom: 6px;
+    }
+    .result-price {
+      font-size: 2.4rem;
+      font-weight: 600;
+      letter-spacing: -1px;
+      color: var(--text);
+    }
+    .result-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .result-meta {
+      display: flex;
+      gap: 24px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    .meta-item { display: flex; flex-direction: column; gap: 2px; }
+    .meta-key  { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+    .meta-val  { font-size: 0.82rem; font-weight: 500; }
+
+    .err-text { color: var(--danger); font-size: 0.88rem; }
+
+    /* ── Responsive ── */
+    @media (max-width: 500px) {
+      .grid, .coords-row { grid-template-columns: 1fr; }
+      .field.wide { grid-column: auto; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="badge">ML &middot; Stacking Regressor</div>
+    <h1>California House Price Predictor</h1>
+    <p>Enter property details and click the map to set a location.</p>
+  </header>
+
+  <!-- Property Details -->
+  <div class="card">
+    <p class="card-title">Property Details</p>
+    <div class="grid">
+      <div class="field">
+        <label>Income Level (&times;$10k)</label>
+        <input type="number" id="IncomeLevel" step="0.01" value="3.88" />
+      </div>
+      <div class="field">
+        <label>Property Age (years)</label>
+        <input type="number" id="PropertyAge" step="1" min="1" max="55" value="28" />
+      </div>
+      <div class="field">
+        <label>Age Category</label>
+        <select id="property_age_bins">
+          <option value="Newer">Newer (0&ndash;17 yrs)</option>
+          <option value="Medium" selected>Medium (17&ndash;36 yrs)</option>
+          <option value="Long-term">Long-term (36+ yrs)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Avg Rooms per Block</label>
+        <input type="number" id="TotalRooms" step="0.1" value="5.44" />
+      </div>
+      <div class="field">
+        <label>Avg Bedrooms per Block</label>
+        <input type="number" id="TotalBedrooms" step="0.01" value="1.10" />
+      </div>
+      <div class="field">
+        <label>Rooms per Household</label>
+        <input type="number" id="RoomsPerHousehold" step="0.01" value="1.98" />
+      </div>
+      <div class="field">
+        <label>Bedrooms Ratio</label>
+        <input type="number" id="BedroomsRatio" step="0.001" value="0.21" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Neighbourhood -->
+  <div class="card">
+    <p class="card-title">Neighbourhood</p>
+    <div class="grid">
+      <div class="field">
+        <label>Population</label>
+        <input type="number" id="NeighborhoodPop" step="1" value="1425" />
+      </div>
+      <div class="field">
+        <label>Average Occupancy</label>
+        <input type="number" id="AvgOccupancy" step="0.01" value="3.11" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Location -->
+  <div class="card">
+    <p class="card-title">Location</p>
+    <div id="map"></div>
+    <p class="map-hint">&#128204; Click the map to set coordinates automatically.</p>
+    <div class="coords-row">
+      <div class="field">
+        <label>Latitude</label>
+        <input type="number" id="Latitude" step="0.0001" value="35.6531" />
+      </div>
+      <div class="field">
+        <label>Longitude</label>
+        <input type="number" id="Longitude" step="0.0001" value="-119.5909" />
+      </div>
+    </div>
+  </div>
+
+  <button class="btn" id="predictBtn" onclick="runPredict()">Predict House Price</button>
+
+  <!-- Result -->
+  <div class="result" id="resultPanel"></div>
+
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  /* ── Map ── */
+  const map = L.map('map').setView([35.65, -119.59], 6);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+    subdomains: 'abcd', maxZoom: 19
+  }).addTo(map);
+
+  const pinIcon = L.divIcon({
+    className: '',
+    html: '<div style="width:14px;height:14px;border-radius:50%;background:#4f8ef7;border:2px solid #fff;box-shadow:0 0 8px rgba(79,142,247,0.8);"></div>',
+    iconSize: [14, 14], iconAnchor: [7, 7]
+  });
+
+  let marker = L.marker([35.65, -119.59], { icon: pinIcon, draggable: true }).addTo(map);
+
+  function setCoords(lat, lng) {
+    document.getElementById('Latitude').value  = lat.toFixed(4);
+    document.getElementById('Longitude').value = lng.toFixed(4);
+  }
+
+  map.on('click', e => { marker.setLatLng(e.latlng); setCoords(e.latlng.lat, e.latlng.lng); });
+  marker.on('dragend', e => { const p = e.target.getLatLng(); setCoords(p.lat, p.lng); });
+
+  ['Latitude', 'Longitude'].forEach(id => {
+    document.getElementById(id).addEventListener('change', () => {
+      const lat = parseFloat(document.getElementById('Latitude').value);
+      const lng = parseFloat(document.getElementById('Longitude').value);
+      if (!isNaN(lat) && !isNaN(lng)) { marker.setLatLng([lat, lng]); map.setView([lat, lng], map.getZoom()); }
+    });
+  });
+
+  /* ── Predict ── */
+  async function runPredict() {
+    const btn   = document.getElementById('predictBtn');
+    const panel = document.getElementById('resultPanel');
+    btn.disabled = true;
+    btn.textContent = 'Predicting\u2026';
+    panel.className = 'result';
+    panel.innerHTML = '';
+
+    const payload = {
+      IncomeLevel:       parseFloat(document.getElementById('IncomeLevel').value),
+      PropertyAge:       parseFloat(document.getElementById('PropertyAge').value),
+      TotalRooms:        parseFloat(document.getElementById('TotalRooms').value),
+      TotalBedrooms:     parseFloat(document.getElementById('TotalBedrooms').value),
+      NeighborhoodPop:   parseFloat(document.getElementById('NeighborhoodPop').value),
+      AvgOccupancy:      parseFloat(document.getElementById('AvgOccupancy').value),
+      RoomsPerHousehold: parseFloat(document.getElementById('RoomsPerHousehold').value),
+      BedroomsRatio:     parseFloat(document.getElementById('BedroomsRatio').value),
+      property_age_bins: document.getElementById('property_age_bins').value,
+      Latitude:          parseFloat(document.getElementById('Latitude').value),
+      Longitude:         parseFloat(document.getElementById('Longitude').value),
+    };
+
+    try {
+      const res  = await fetch('/predict', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        const price = data.prediction;
+        panel.innerHTML = `
+          <p class="result-label">&#10003; Estimated Market Value</p>
+          <p class="result-price" id="animPrice">$0</p>
+          <p class="result-sub">Based on current neighbourhood &amp; property characteristics</p>
+          <div class="result-meta">
+            <div class="meta-item"><span class="meta-key">Raw Score</span><span class="meta-val">${data.raw.toFixed(4)}</span></div>
+            <div class="meta-item"><span class="meta-key">Income Level</span><span class="meta-val">${payload.IncomeLevel}</span></div>
+            <div class="meta-item"><span class="meta-key">Location</span><span class="meta-val">${payload.Latitude.toFixed(2)}&deg;N, ${Math.abs(payload.Longitude).toFixed(2)}&deg;W</span></div>
+            <div class="meta-item"><span class="meta-key">Age</span><span class="meta-val">${payload.PropertyAge} yrs &middot; ${payload.property_age_bins}</span></div>
+          </div>`;
+        panel.className = 'result show';
+
+        /* Count-up animation */
+        let cur = 0;
+        const step = price / 60;
+        const el = document.getElementById('animPrice');
+        const t  = setInterval(() => {
+          cur = Math.min(cur + step, price);
+          el.textContent = '$' + Math.round(cur).toLocaleString();
+          if (cur >= price) clearInterval(t);
+        }, 16);
+
+      } else {
+        panel.innerHTML = `<p class="err-text">&#9888; ${data.error}</p>`;
+        panel.className = 'result show err';
+      }
+    } catch (err) {
+      panel.innerHTML = `<p class="err-text">&#9888; Network error: ${err.message}</p>`;
+      panel.className = 'result show err';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Predict House Price';
+    }
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') runPredict();
+  });
+</script>
+</body>
+</html>
